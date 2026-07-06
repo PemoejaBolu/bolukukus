@@ -401,3 +401,11 @@
 .text-red-450 {
   color: #f87171;
 }
+
+/* ── Org Chart Connector Lines ── */
+.org-line {
+  background-color: #cbd5e1;
+}
+.dark .org-line {
+  background-color: #3f3f46;
+}

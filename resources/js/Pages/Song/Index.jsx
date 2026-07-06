@@ -49,7 +49,7 @@ export default function Index({ songs = { data: [] }, categories = [], filters =
                             placeholder="Cari nomor lagu, judul, atau lirik..."
                             value={search}
                             onChange={(e) => setSearch(e.target.value)}
-                            className="w-full pl-12 pr-10 py-3 rounded-full border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-950 focus:border-indigo-500 focus:ring-indigo-500 text-sm"
+                            className="w-full pl-12 pr-10 py-3 rounded-full border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-950 focus:border-blue-900 focus:ring-blue-900 text-sm"
                         />
                         <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-slate-400" />
                         {search && (
@@ -72,7 +72,7 @@ export default function Index({ songs = { data: [] }, categories = [], filters =
                                 onClick={() => handleBaseKeyChange(key)}
                                 className={`h-8 w-8 rounded-full flex items-center justify-center text-xs font-bold border transition-all ${
                                     baseKey === key
-                                        ? 'bg-indigo-600 border-indigo-600 text-white shadow-sm shadow-indigo-500/20'
+                                        ? 'bg-blue-900 border-blue-900 text-white shadow-sm shadow-blue-900/20'
                                         : 'bg-white dark:bg-zinc-900 border-slate-200 dark:border-zinc-800 hover:bg-slate-100 dark:hover:bg-zinc-800'
                                 }`}
                             >
@@ -92,7 +92,7 @@ export default function Index({ songs = { data: [] }, categories = [], filters =
                                 onClick={() => handleCategoryClick(cat)}
                                 className={`px-4 py-2 rounded-full text-xs font-semibold border transition-all ${
                                     selectedCategory === cat
-                                        ? 'bg-indigo-600 border-indigo-600 text-white shadow-sm shadow-indigo-500/20'
+                                        ? 'bg-blue-900 border-blue-900 text-white shadow-sm shadow-blue-900/20'
                                         : 'bg-white dark:bg-zinc-900 border-slate-200 dark:border-zinc-800 hover:bg-slate-100 dark:hover:bg-zinc-800'
                                 }`}
                             >
@@ -109,35 +109,38 @@ export default function Index({ songs = { data: [] }, categories = [], filters =
                     </div>
                 ) : (
                     <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
-                        {songs.data.map((song) => (
-                            <Link 
-                                key={song.id} 
-                                href={`/song/${song.id}`}
-                                className="group p-6 bg-white dark:bg-zinc-900 rounded-3xl border border-slate-200/50 dark:border-zinc-800/50 shadow-sm hover:shadow-md hover:scale-[1.01] transition-all flex items-center justify-between"
-                            >
-                                <div className="space-y-2 flex-1 pr-4">
-                                    <div className="flex items-center gap-2">
-                                        <span className="text-xs font-bold text-slate-400 dark:text-zinc-500 bg-slate-100 dark:bg-slate-850 px-2 py-0.5 rounded">
-                                            {song.number || 'KJ 00'}
-                                        </span>
-                                        {song.category && (
-                                            <span className="text-xs text-indigo-600 dark:text-indigo-400 font-semibold">
-                                                {song.category}
+                        {songs.data.map((song, index) => {
+                            const songNumber = song.number || song.chrono_number || song.id;
+                            return (
+                                <Link 
+                                    key={song.id} 
+                                    href={`/song/${song.id}`}
+                                    className="group p-6 bg-white dark:bg-zinc-900 rounded-3xl border border-slate-200/50 dark:border-zinc-800/50 shadow-sm hover:shadow-md hover:scale-[1.01] transition-all flex items-center justify-between"
+                                >
+                                    <div className="space-y-2 flex-1 pr-4">
+                                        <div className="flex items-center gap-2">
+                                            <span className="text-xs font-bold text-slate-400 dark:text-zinc-500 bg-slate-100 dark:bg-slate-850 px-2 py-0.5 rounded">
+                                                #{songNumber}
                                             </span>
-                                        )}
+                                            {song.category && (
+                                                <span className="text-xs text-blue-900 dark:text-blue-400 font-semibold">
+                                                    {song.category}
+                                                </span>
+                                            )}
+                                        </div>
+                                        <h3 className="font-bold text-lg text-slate-800 dark:text-zinc-100 group-hover:text-blue-900 dark:group-hover:text-blue-400 transition-colors line-clamp-1">
+                                            {song.title}
+                                        </h3>
                                     </div>
-                                    <h3 className="font-bold text-lg text-slate-800 dark:text-zinc-100 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors line-clamp-1">
-                                        {song.title}
-                                    </h3>
-                                </div>
-                                <div className="flex items-center gap-3 shrink-0">
-                                    <div className="h-10 w-10 rounded-2xl bg-indigo-50 dark:bg-indigo-950/30 flex items-center justify-center text-indigo-600 dark:text-indigo-400 text-xs font-extrabold border border-indigo-100/50 dark:border-indigo-900/20">
-                                        {song.base_key}
+                                    <div className="flex items-center gap-3 shrink-0">
+                                        <div className="h-10 w-10 rounded-2xl bg-blue-50 dark:bg-blue-950/30 flex items-center justify-center text-blue-900 dark:text-blue-400 text-xs font-extrabold border border-blue-100/50 dark:border-blue-900/20">
+                                            {song.base_key}
+                                        </div>
+                                        <ChevronRight className="h-5 w-5 text-slate-300 group-hover:text-blue-900 dark:group-hover:text-blue-400 transition-all group-hover:translate-x-0.5" />
                                     </div>
-                                    <ChevronRight className="h-5 w-5 text-slate-300 group-hover:text-indigo-500 dark:group-hover:text-indigo-400 transition-all group-hover:translate-x-0.5" />
-                                </div>
-                            </Link>
-                        ))}
+                                </Link>
+                            );
+                        })}
                     </div>
                 )}
 
@@ -152,7 +155,7 @@ export default function Index({ songs = { data: [] }, categories = [], filters =
                                     href={link.url}
                                     className={`px-4 py-2 rounded-xl text-xs font-semibold transition-all border ${
                                         link.active
-                                            ? 'bg-indigo-600 border-indigo-600 text-white'
+                                            ? 'bg-blue-900 border-blue-900 text-white'
                                             : 'bg-white dark:bg-zinc-900 border-slate-200 dark:border-zinc-800 text-slate-600 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-800'
                                     }`}
                                     dangerouslySetInnerHTML={{ __html: link.label }}

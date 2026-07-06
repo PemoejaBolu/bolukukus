@@ -133,7 +133,7 @@ export default function Options({ fields, availableModels, fieldTypes, modelFiel
 
     // AI Settings form
     const initialApiKey = selections.find(s => s.group_name === 'ai_settings' && s.key_name === 'gemini_api_key')?.value || '';
-    const initialModel = selections.find(s => s.group_name === 'ai_settings' && s.key_name === 'gemini_model')?.value || 'gemini-1.5-flash';
+    const initialModel = selections.find(s => s.group_name === 'ai_settings' && s.key_name === 'gemini_model')?.value || 'gemini-2.0-flash';
     const aiForm = useForm({
         gemini_api_key: initialApiKey,
         gemini_model: initialModel,
@@ -802,9 +802,9 @@ export default function Options({ fields, availableModels, fieldTypes, modelFiel
                                         onChange={(e) => aiForm.setData('gemini_model', e.target.value)}
                                         className="w-full px-4 py-2.5 bg-background border border-border rounded-xl text-slate-900 dark:text-white text-sm focus:outline-none focus:border-primary/50"
                                     >
-                                        <option value="gemini-1.5-flash">Gemini 1.5 Flash (Recommended - Stable Free Tier)</option>
-                                        <option value="gemini-2.0-flash">Gemini 2.0 Flash</option>
+                                        <option value="gemini-2.0-flash">Gemini 2.0 Flash (Recommended)</option>
                                         <option value="gemini-2.0-flash-lite">Gemini 2.0 Flash Lite</option>
+                                        <option value="gemini-1.5-flash">Gemini 1.5 Flash (Legacy)</option>
                                     </select>
                                     {aiForm.errors.gemini_model && <div className="text-xs text-red-400 mt-1">{aiForm.errors.gemini_model}</div>}
                                 </div>

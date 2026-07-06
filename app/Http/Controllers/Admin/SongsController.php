@@ -30,7 +30,7 @@ class SongsController extends Controller
             $query->where('base_key', $key);
         }
 
-        $songs = $query->orderBy('title')->paginate(25)->withQueryString();
+        $songs = $query->orderBy('created_at', 'asc')->paginate(25)->withQueryString();
 
         $fieldConfigs = DynamicField::where('model_class', 'Song')
             ->where('is_active', true)
@@ -41,6 +41,7 @@ class SongsController extends Controller
 
         return Inertia::render('Admin/Songs', [
             'songs' => $songs->items(),
+            'startIndex' => $songs->firstItem() ?? 1,
             'fieldConfigs' => $fieldConfigs,
             'filters' => $request->only(['search', 'key', 'tab']),
             'keysList' => $keysList,

@@ -57,6 +57,10 @@ Route::middleware(['auth', 'verified'])->prefix('/admin')->group(function () {
         Route::delete('/{id}', [OptionsController::class, 'crudDestroy'])->name('crud.destroy');
         Route::post('/{id}/restore', [OptionsController::class, 'crudRestore'])->name('crud.restore');
         Route::delete('/{id}/force-delete', [OptionsController::class, 'crudForceDelete'])->name('crud.force-delete');
+
+        Route::post('/import/parse', [OptionsController::class, 'importParse'])->name('crud.import.parse');
+        Route::post('/import/save', [OptionsController::class, 'importSave'])->name('crud.import.save');
+        Route::post('/import/ocr', [OptionsController::class, 'processOcr'])->name('crud.import.ocr');
     });
 
     Route::middleware('role:developer')->group(function () {

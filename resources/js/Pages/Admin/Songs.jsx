@@ -1,15 +1,21 @@
 import DeveloperLayout from '@/Layouts/DeveloperLayout';
 import { Head, useForm, router } from '@inertiajs/react';
 import { useState, useRef } from 'react';
+import { Sparkles, EyeOff, Upload } from 'lucide-react';
 import AiSmartFiller from '@/Components/AiSmartFiller';
+import ImportCsvModal from '@/Components/ImportCsvModal';
+import OcrModal from '@/Components/OcrModal';
 
-export default function Songs({ songs, filters, fieldConfigs = [], only_trash_count = 0 }) {
+export default function Songs({ songs, filters, fieldConfigs = [], startIndex = 1, only_trash_count = 0 }) {
     const [search, setSearch] = useState(filters.search || '');
     const [key, setKey] = useState(filters.key || '');
     const [tab, setTab] = useState(filters.tab || 'all');
 
     const [isOpen, setIsOpen] = useState(false);
     const [editingSong, setEditingSong] = useState(null);
+    const [showAI, setShowAI] = useState(false);
+    const [showImport, setShowImport] = useState(false);
+    const [showOcr, setShowOcr] = useState(false);
     const fileInputRef = useRef(null);
 
     const getInitialFormState = () => {
@@ -50,6 +56,21 @@ export default function Songs({ songs, filters, fieldConfigs = [], only_trash_co
 
     const openCreateModal = () => {
         reset();
+        setEditingSong(null);
+        setIsOpen(true);
+    };
+
+    const openCreateModalWithOcr = (extractedText) => {
+        reset();
+        const newState = getInitialFormState();
+        const longTextField = fieldConfigs.find(f => f.field_type === 'long_text');
+        if (longTextField) {
+            newState[longTextField.field_name] = extractedText;
+        } else {
+            const firstTextField = fieldConfigs.find(f => f.field_type === 'short_text');
+            if (firstTextField) newState[firstTextField.field_name] = extractedText.substring(0, 255);
+        }
+        setData(newState);
         setEditingSong(null);
         setIsOpen(true);
     };
@@ -103,11 +124,16 @@ export default function Songs({ songs, filters, fieldConfigs = [], only_trash_co
         if (editingSong) {
             formData.append('_method', 'PATCH');
             router.post(route('crud.update', ['song', editingSong.id]), formData, {
-                onSuccess: () => closeModal(),
+                onSuccess: () => {
+                    // Do not close modal
+                },
             });
         } else {
             router.post(route('crud.store', 'song'), formData, {
-                onSuccess: () => closeModal(),
+                onSuccess: () => {
+                    // Do not close modal
+                    reset();
+                },
             });
         }
     };
@@ -179,16 +205,26 @@ export default function Songs({ songs, filters, fieldConfigs = [], only_trash_co
 
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-8">
                 <div>
-                    <h2 className="text-xl font-bold font-['Outfit'] text-slate-900 dark:text-white">Lagu Pujian & Kord</h2>
+                    <h2 className="text-xl font-bold font-['Outfit'] text-slate-900 dark:text-white">Lagu Pujian & Chord</h2>
                     <p className="text-slate-500 dark:text-slate-400 text-xs sm:text-sm">Kelola lirik lagu pujian lengkap dengan tag kord penunjuk transposisi.</p>
                 </div>
                 {tab !== 'trash' && (
-                    <button onClick={openCreateModal} className="btn-primary flex items-center gap-2">
-                        <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v3m0 0v3m0-3h3m-3 0H9m12 0a9 9 0 11-18 0 9 9 0 0118 0z" />
-                        </svg>
-                        Add Song
-                    </button>
+                    <div className="flex gap-2">
+                        <button onClick={() => setShowOcr(true)} className="btn-secondary flex items-center gap-2">
+                            <Sparkles className="w-5 h-5 text-primary" />
+                            OCR Image
+                        </button>
+                        <button onClick={() => setShowImport(true)} className="btn-secondary flex items-center gap-2">
+                            <Upload className="w-5 h-5" />
+                            Import Excel/CSV
+                        </button>
+                        <button onClick={openCreateModal} className="btn-primary flex items-center gap-2">
+                            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v3m0 0v3m0-3h3m-3 0H9m12 0a9 9 0 11-18 0 9 9 0 0118 0z" />
+                            </svg>
+                            Add Song
+                        </button>
+                    </div>
                 )}
             </div>
 
@@ -231,6 +267,7 @@ export default function Songs({ songs, filters, fieldConfigs = [], only_trash_co
                     <table className="w-full text-left border-collapse">
                         <thead>
                             <tr className="border-b border-border text-xs font-semibold text-slate-500 dark:text-slate-400 bg-slate-50/50 dark:bg-slate-900/50 font-['Outfit']">
+                                <th className="p-4 px-3 w-12 text-center whitespace-nowrap">#</th>
                                 {fieldConfigs.filter(f => f.field_type !== 'image' || f.field_name === 'thumbnail').map(f => (
                                     <th key={f.field_name} className="p-4 px-3 whitespace-nowrap">{f.label}</th>
                                 ))}
@@ -241,8 +278,9 @@ export default function Songs({ songs, filters, fieldConfigs = [], only_trash_co
                             {songs.length === 0 ? (
                                 <tr><td colSpan={fieldConfigs.length + 1} className="p-8 text-center text-slate-500 dark:text-slate-500 dark:text-slate-400">Tidak ada data lagu ditemukan.</td></tr>
                             ) : (
-                                songs.map((song) => (
+                                songs.map((song, idx) => (
                                     <tr key={song.id} className="hover:bg-muted/10 transition-colors">
+                                        <td className="p-4 px-3 text-center text-slate-500 dark:text-slate-400">{startIndex + idx}</td>
                                         {fieldConfigs.filter(f => f.field_type !== 'image' || f.field_name === 'thumbnail').map(f => (
                                             <td key={f.field_name} className="p-4 px-3 whitespace-nowrap">
                                                 {renderCellValue(song, f)}
@@ -361,11 +399,42 @@ export default function Songs({ songs, filters, fieldConfigs = [], only_trash_co
                             </div>
                         </form>
                         <div className="max-h-[75vh] overflow-y-auto pr-2">
-                             <AiSmartFiller modelClass="Song" onDataExtracted={(extracted) => { Object.entries(extracted).forEach(([key, val]) => { setData(key, val); }); }} />
+                            <button
+                                type="button"
+                                onClick={() => setShowAI(!showAI)}
+                                className="w-full flex items-center gap-3 rounded-xl border border-slate-700/60 bg-slate-800/30 p-3 text-left text-sm text-slate-400 hover:text-slate-200 hover:bg-slate-800/50 transition-all mb-3"
+                            >
+                                <Sparkles className="h-4 w-4 text-blue-400" />
+                                <span className="font-medium">Isi Cerdas dengan AI</span>
+                                <EyeOff className="h-3.5 w-3.5 ml-auto text-slate-600" />
+                            </button>
+                            {showAI && (
+                                <AiSmartFiller
+                                    modelClass="Song"
+                                    fieldConfigs={fieldConfigs}
+                                    onDataExtracted={(extracted) => { Object.entries(extracted).forEach(([key, val]) => { setData(key, val); }); }}
+                                />
+                            )}
                         </div>
                         </div>
                     </div>
                 </div>
+            )}
+            {showImport && (
+                <ImportCsvModal
+                    model="song"
+                    modelClass="Song"
+                    fieldConfigs={fieldConfigs}
+                    onClose={() => setShowImport(false)}
+                    onSuccess={() => router.reload({ only: ['songs'] })}
+                />
+            )}
+            {showOcr && (
+                <OcrModal
+                    model="song"
+                    onClose={() => setShowOcr(false)}
+                    onSuccess={openCreateModalWithOcr}
+                />
             )}
         </DeveloperLayout>
     );

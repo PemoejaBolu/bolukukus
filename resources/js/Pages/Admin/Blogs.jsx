@@ -1,7 +1,10 @@
 import DeveloperLayout from '@/Layouts/DeveloperLayout';
 import { Head, useForm, router } from '@inertiajs/react';
 import { useState, useRef } from 'react';
+import { Sparkles, EyeOff, Upload } from 'lucide-react';
 import AiSmartFiller from '@/Components/AiSmartFiller';
+import ImportCsvModal from '@/Components/ImportCsvModal';
+import OcrModal from '@/Components/OcrModal';
 
 export default function Blogs({ blogs, filters, fieldConfigs = [], only_trash_count = 0 }) {
     const [search, setSearch] = useState(filters.search || '');
@@ -10,6 +13,9 @@ export default function Blogs({ blogs, filters, fieldConfigs = [], only_trash_co
 
     const [isOpen, setIsOpen] = useState(false);
     const [editingBlog, setEditingBlog] = useState(null);
+    const [showAI, setShowAI] = useState(false);
+    const [showImport, setShowImport] = useState(false);
+    const [showOcr, setShowOcr] = useState(false);
     const fileInputRef = useRef(null);
 
     const getInitialFormState = () => {
@@ -52,6 +58,21 @@ export default function Blogs({ blogs, filters, fieldConfigs = [], only_trash_co
 
     const openCreateModal = () => {
         reset();
+        setEditingBlog(null);
+        setIsOpen(true);
+    };
+
+    const openCreateModalWithOcr = (extractedText) => {
+        reset();
+        const newState = getInitialFormState();
+        const longTextField = fieldConfigs.find(f => f.field_type === 'long_text');
+        if (longTextField) {
+            newState[longTextField.field_name] = extractedText;
+        } else {
+            const firstTextField = fieldConfigs.find(f => f.field_type === 'short_text');
+            if (firstTextField) newState[firstTextField.field_name] = extractedText.substring(0, 255);
+        }
+        setData(newState);
         setEditingBlog(null);
         setIsOpen(true);
     };
@@ -105,11 +126,16 @@ export default function Blogs({ blogs, filters, fieldConfigs = [], only_trash_co
         if (editingBlog) {
             formData.append('_method', 'PATCH');
             router.post(route('crud.update', ['blog', editingBlog.id]), formData, {
-                onSuccess: () => closeModal(),
+                onSuccess: () => {
+                    // Do not close modal
+                },
             });
         } else {
             router.post(route('crud.store', 'blog'), formData, {
-                onSuccess: () => closeModal(),
+                onSuccess: () => {
+                    // Do not close modal
+                    reset();
+                },
             });
         }
     };
@@ -185,12 +211,22 @@ export default function Blogs({ blogs, filters, fieldConfigs = [], only_trash_co
                     <p className="text-slate-500 dark:text-slate-400 text-xs sm:text-sm">Tulis, edit, dan kelola artikel renungan persekutuan BOLU.</p>
                 </div>
                 {tab !== 'trash' && (
-                    <button onClick={openCreateModal} className="btn-primary flex items-center gap-2">
-                        <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v3m0 0v3m0-3h3m-3 0H9m12 0a9 9 0 11-18 0 9 9 0 0118 0z" />
-                        </svg>
-                        Write Post
-                    </button>
+                    <div className="flex gap-2">
+                        <button onClick={() => setShowOcr(true)} className="btn-secondary flex items-center gap-2">
+                            <Sparkles className="w-5 h-5 text-primary" />
+                            OCR Image
+                        </button>
+                        <button onClick={() => setShowImport(true)} className="btn-secondary flex items-center gap-2">
+                            <Upload className="w-5 h-5" />
+                            Import Excel/CSV
+                        </button>
+                        <button onClick={openCreateModal} className="btn-primary flex items-center gap-2">
+                            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v3m0 0v3m0-3h3m-3 0H9m12 0a9 9 0 11-18 0 9 9 0 0118 0z" />
+                            </svg>
+                            Write Post
+                        </button>
+                    </div>
                 )}
             </div>
 
@@ -357,11 +393,42 @@ export default function Blogs({ blogs, filters, fieldConfigs = [], only_trash_co
                             </div>
                         </form>
                         <div className="max-h-[75vh] overflow-y-auto pr-2">
-                             <AiSmartFiller modelClass="Blog" onDataExtracted={(extracted) => { Object.entries(extracted).forEach(([key, val]) => { setData(key, val); }); }} />
+                            <button
+                                type="button"
+                                onClick={() => setShowAI(!showAI)}
+                                className="w-full flex items-center gap-3 rounded-xl border border-slate-700/60 bg-slate-800/30 p-3 text-left text-sm text-slate-400 hover:text-slate-200 hover:bg-slate-800/50 transition-all mb-3"
+                            >
+                                <Sparkles className="h-4 w-4 text-blue-400" />
+                                <span className="font-medium">Isi Cerdas dengan AI</span>
+                                <EyeOff className="h-3.5 w-3.5 ml-auto text-slate-600" />
+                            </button>
+                            {showAI && (
+                                <AiSmartFiller
+                                    modelClass="Blog"
+                                    fieldConfigs={fieldConfigs}
+                                    onDataExtracted={(extracted) => { Object.entries(extracted).forEach(([key, val]) => { setData(key, val); }); }}
+                                />
+                            )}
                         </div>
                         </div>
                     </div>
                 </div>
+            )}
+            {showImport && (
+                <ImportCsvModal
+                    model="blog"
+                    modelClass="Blog"
+                    fieldConfigs={fieldConfigs}
+                    onClose={() => setShowImport(false)}
+                    onSuccess={() => router.reload({ only: ['blogs'] })}
+                />
+            )}
+            {showOcr && (
+                <OcrModal
+                    model="blog"
+                    onClose={() => setShowOcr(false)}
+                    onSuccess={openCreateModalWithOcr}
+                />
             )}
         </DeveloperLayout>
     );

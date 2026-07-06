@@ -11,6 +11,8 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
+use PhpOffice\PhpSpreadsheet\IOFactory;
+use League\Csv\Reader as CsvReader;
 
 class OptionsController extends Controller
 {
@@ -155,72 +157,149 @@ class OptionsController extends Controller
             'options' => $f->select_options,
         ]);
 
+        $extractedData = [];
+
+        foreach ($files as $file) {
+            $mimeType = $file->getMimeType();
+            $isImage = str_starts_with($mimeType, 'image/');
+
+            if ($isImage) {
+                // Use Tesseract OCR for images
+                $ocrText = $this->processWithTesseract($file);
+
+                if (isset($ocrText['error'])) {
+                    return response()->json(['message' => 'Gagal memproses gambar: ' . $ocrText['error']], 500);
+                }
+
+                $text = $ocrText['text'] ?? '';
+
+                // Try to match extracted text to available fields
+                $firstTextField = $fields->first(fn($f) => $f->field_type === 'long_text');
+                if ($firstTextField) {
+                    $extractedData[$firstTextField->field_name] = $text;
+                } else {
+                    $extractedData['text'] = $text;
+                }
+            } else {
+                // Use Gemini for spreadsheets/documents
+                $geminiResult = $this->processWithGemini($file, $modelClass, $fieldDescriptions);
+
+                if (isset($geminiResult['error'])) {
+                    return response()->json(['message' => $geminiResult['error']], 500);
+                }
+
+                if (is_array($geminiResult['data'])) {
+                    $extractedData = $geminiResult['data'];
+                }
+            }
+        }
+
+        return response()->json(['data' => $extractedData]);
+    }
+
+    private function processWithTesseract($file)
+    {
+        $pythonScript = storage_path('app/ocr/tesseract_ocr.py');
+        $imagePath = $file->getRealPath();
+
+        $descriptorspec = [
+            0 => ['pipe', 'r'],
+            1 => ['pipe', 'w'],
+            2 => ['pipe', 'w'],
+        ];
+
+        $cmd = sprintf(
+            'python "%s" "%s"',
+            $pythonScript,
+            $imagePath
+        );
+
+        $process = proc_open($cmd, $descriptorspec, $pipes);
+
+        if (!is_resource($process)) {
+            return ['error' => 'Gagal menjalankan proses OCR'];
+        }
+
+        fclose($pipes[0]);
+        $output = stream_get_contents($pipes[1]);
+        $errorOutput = stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+
+        $returnCode = proc_close($process);
+
+        if ($returnCode !== 0) {
+            return ['error' => $errorOutput ?: 'Proses OCR gagal (kode: ' . $returnCode . ')'];
+        }
+
+        $result = json_decode($output, true);
+
+        if (!$result || isset($result['error'])) {
+            return ['error' => $result['error'] ?? 'Gagal memproses hasil OCR'];
+        }
+
+        return $result;
+    }
+
+    private function processWithGemini($file, $modelClass, $fieldDescriptions)
+    {
         $apiKey = ControllerSelection::where('group_name', 'ai_settings')
             ->where('key_name', 'gemini_api_key')
             ->value('value');
 
         if (!$apiKey) {
-            return response()->json(['message' => 'API Key Gemini belum dikonfigurasi. Silakan atur di menu Options > AI Settings.'], 400);
+            return ['error' => 'API Key Gemini belum dikonfigurasi. Silakan atur di menu Options > AI Settings.'];
         }
 
         $geminiModel = ControllerSelection::where('group_name', 'ai_settings')
             ->where('key_name', 'gemini_model')
-            ->value('value') ?? 'gemini-1.5-flash';
+            ->value('value') ?? 'gemini-2.0-flash';
 
-        $extractedData = [];
+        $content = file_get_contents($file->getRealPath());
+        $mimeType = $file->getMimeType();
+        $base64 = base64_encode($content);
 
-        foreach ($files as $file) {
-            $content = file_get_contents($file->getRealPath());
-            $mimeType = $file->getMimeType();
-            $base64 = base64_encode($content);
+        $prompt = "Ekstrak data dari file ini untuk model $modelClass. " .
+            "Field yang tersedia: " . json_encode($fieldDescriptions) . ". " .
+            "Kembalikan hanya JSON object dengan key berupa field_name dan value yang sesuai. " .
+            "Jika ada banyak record, kembalikan array. Jika hanya satu, kembalikan object saja. " .
+            "Gunakan bahasa Indonesia untuk nilai teks.";
 
-            $prompt = "Ekstrak data dari file ini untuk model $modelClass. " .
-                "Field yang tersedia: " . json_encode($fieldDescriptions) . ". " .
-                "Kembalikan hanya JSON object dengan key berupa field_name dan value yang sesuai. " .
-                "Jika ada banyak record, kembalikan array. Jika hanya satu, kembalikan object saja. " .
-                "Gunakan bahasa Indonesia untuk nilai teks.";
-
-            $response = Http::withHeaders([
-                'Content-Type' => 'application/json',
-            ])->post("https://generativelanguage.googleapis.com/v1beta/models/{$geminiModel}:generateContent?key={$apiKey}", [
-                'contents' => [
-                    [
-                        'parts' => [
-                            ['text' => $prompt],
-                            ['inline_data' => [
-                                'mime_type' => $mimeType,
-                                'data' => $base64,
-                            ]],
-                        ],
+        $response = Http::withHeaders([
+            'Content-Type' => 'application/json',
+        ])->timeout(60)->post("https://generativelanguage.googleapis.com/v1/models/{$geminiModel}:generateContent?key={$apiKey}", [
+            'contents' => [
+                [
+                    'parts' => [
+                        ['text' => $prompt],
+                        ['inline_data' => [
+                            'mime_type' => $mimeType,
+                            'data' => $base64,
+                        ]],
                     ],
                 ],
-                'generationConfig' => [
-                    'temperature' => 0.1,
-                    'maxOutputTokens' => 4096,
-                ],
-            ]);
+            ],
+            'generationConfig' => [
+                'temperature' => 0.1,
+                'maxOutputTokens' => 4096,
+            ],
+        ]);
 
-            if ($response->successful()) {
-                $result = $response->json();
-                $text = $result['candidates'][0]['content']['parts'][0]['text'] ?? '';
-                $text = preg_replace('/^```(?:json)?\s*|\s*```$/i', '', trim($text));
-                $parsed = json_decode($text, true);
-
-                if (is_array($parsed)) {
-                    if (array_keys($parsed) === range(0, count($parsed) - 1)) {
-                        $extractedData = $parsed;
-                    } else {
-                        $extractedData = $parsed;
-                    }
-                }
-            } else {
-                return response()->json([
-                    'message' => 'Gagal memproses file dengan AI: ' . ($response->json()['error']['message'] ?? 'Unknown error'),
-                ], 500);
-            }
+        if (!$response->successful()) {
+            $errorMsg = $response->json()['error']['message'] ?? 'Unknown error';
+            return ['error' => 'Gagal memproses file dengan AI: ' . $errorMsg];
         }
 
-        return response()->json(['data' => $extractedData]);
+        $result = $response->json();
+        $text = $result['candidates'][0]['content']['parts'][0]['text'] ?? '';
+        $text = preg_replace('/^```(?:json)?\s*|\s*```$/i', '', trim($text));
+        $parsed = json_decode($text, true);
+
+        if (!is_array($parsed)) {
+            return ['error' => 'Gagal mengurai respons AI ke dalam format yang diharapkan.'];
+        }
+
+        return ['data' => $parsed];
     }
 
     public function aiSettings(Request $request)
@@ -422,6 +501,9 @@ class OptionsController extends Controller
                 $data['slug'] = Str::slug($data['title'] ?? 'untitled') . '-' . Str::random(4);
             }
             $data['author_id'] = $request->user()->id;
+            if (!empty($data['is_published']) && empty($data['published_at'])) {
+                $data['published_at'] = now();
+            }
         }
 
         if ($modelClass === \App\Models\Jadwal::class) {
@@ -542,5 +624,181 @@ class OptionsController extends Controller
         $record     = $modelClass::onlyTrashed()->findOrFail($id);
         $record->forceDelete();
         return redirect()->route('crud.index', $model);
+    }
+
+    // ──────────────────────────────────────────────
+    //  CSV / Excel Import
+    // ──────────────────────────────────────────────
+
+    public function importParse(Request $request, $model)
+    {
+        $modelClass = $this->resolveModel($model);
+        $modelName  = $this->modelName($modelClass);
+
+        $request->validate(['file' => 'required|file|mimes:csv,xlsx,xls,txt']);
+
+        $file = $request->file('file');
+        $path = $file->getRealPath();
+        $ext  = strtolower($file->getClientOriginalExtension());
+
+        $headers = [];
+        $rows    = [];
+
+        try {
+            if ($ext === 'csv' || $ext === 'txt') {
+                $csv = CsvReader::createFromPath($path, 'r');
+                $csv->setDelimiter($csv->detectDelimiter());
+                $headers = $csv->fetchOne();
+                $data    = $csv->fetchAll();
+                foreach ($data as $i => $row) {
+                    if ($i === 0) continue;
+                    if (count($row) === count($headers)) {
+                        $rows[] = array_combine($headers, $row);
+                    }
+                }
+            } else {
+                $spreadsheet = IOFactory::load($path);
+                $worksheet   = $spreadsheet->getActiveSheet();
+                $data        = $worksheet->toArray();
+                if (count($data) < 1) {
+                    return response()->json(['message' => 'File kosong.'], 400);
+                }
+                $headers = $data[0];
+                foreach ($data as $i => $row) {
+                    if ($i === 0) continue;
+                    $assoc = [];
+                    foreach ($headers as $ci => $col) {
+                        $assoc[$col] = $row[$ci] ?? '';
+                    }
+                    $rows[] = $assoc;
+                }
+            }
+        } catch (\Exception $e) {
+            return response()->json(['message' => 'Gagal membaca file: ' . $e->getMessage()], 500);
+        }
+
+        $headers = array_values(array_filter($headers, fn($h) => !empty(trim((string)$h))));
+
+        // store parsed rows in session for the save step
+        $sessionKey = 'import_data_' . $model;
+        session([$sessionKey => $rows]);
+
+        $fieldConfigs = DynamicField::where('model_class', $modelName)
+            ->where('is_active', true)->orderBy('sort_order')->get();
+
+        $sample = array_slice($rows, 0, 5);
+
+        return response()->json([
+            'headers'       => $headers,
+            'sample'        => $sample,
+            'total_rows'    => count($rows),
+            'field_configs' => $fieldConfigs->map(fn($f) => [
+                'field_name' => $f->field_name,
+                'label'      => $f->label,
+                'field_type' => $f->field_type,
+            ]),
+        ]);
+    }
+
+    public function importSave(Request $request, $model)
+    {
+        $modelClass = $this->resolveModel($model);
+        $modelName  = $this->modelName($modelClass);
+
+        $validated = $request->validate([
+            'mapping' => 'required|array',
+        ]);
+
+        $mapping = $validated['mapping'];
+
+        $sessionKey = 'import_data_' . $model;
+        $rows = session($sessionKey, []);
+
+        if (empty($rows)) {
+            return response()->json(['message' => 'Sesi data import habis. Silakan upload ulang file.'], 400);
+        }
+
+        $fields = DynamicField::where('model_class', $modelName)
+            ->where('is_active', true)->orderBy('sort_order')->get();
+
+        $fillable = (new $modelClass)->getFillable();
+        $imported = 0;
+        $errors   = [];
+
+        foreach ($rows as $ri => $row) {
+            try {
+                $data         = [];
+                $customFields = [];
+
+                foreach ($fields as $field) {
+                    $col = $mapping[$field->field_name] ?? null;
+                    if (!$col || !isset($row[$col])) continue;
+
+                    $value = $row[$col];
+
+                    if ($field->field_type === 'boolean') {
+                        $value = in_array(strtolower(trim($value)), ['1', 'true', 'yes', 'ya', 'y', 'x'])
+                            ? true : false;
+                    } elseif ($field->field_type === 'number') {
+                        $value = is_numeric($value) ? $value : null;
+                    } elseif ($field->field_type === 'date' || $field->field_type === 'datetime') {
+                        if (!empty($value)) {
+                            try {
+                                $value = date('Y-m-d' . ($field->field_type === 'datetime' ? ' H:i:s' : ''), strtotime($value));
+                            } catch (\Exception) {
+                                $value = null;
+                            }
+                        }
+                    }
+
+                    if ($value === null || $value === '') continue;
+
+                    if (in_array($field->field_name, $fillable)) {
+                        $data[$field->field_name] = $value;
+                    } else {
+                        $customFields[$field->field_name] = $value;
+                    }
+                }
+
+                // model-specific defaults
+                if ($modelClass === \App\Models\Member::class) {
+                    if (!isset($data['joined_at'])) $data['joined_at'] = now()->toDateString();
+                    if (!isset($data['is_active'])) $data['is_active'] = true;
+                    if (!isset($data['gender'])) $data['gender'] = 'L';
+                }
+
+                if (!empty($customFields)) $data['custom_fields'] = $customFields;
+
+                $modelClass::create($data);
+                $imported++;
+            } catch (\Exception $e) {
+                $errors[] = ['row' => $ri + 1, 'message' => $e->getMessage()];
+            }
+        }
+
+        // clear session
+        session()->forget($sessionKey);
+
+        return response()->json([
+            'imported' => $imported,
+            'errors'   => $errors,
+            'total'    => count($rows),
+        ]);
+    }
+
+    public function processOcr(Request $request, $model)
+    {
+        $request->validate(['file' => 'required|image|max:10240']); // max 10MB
+        $file = $request->file('file');
+
+        $result = $this->processWithTesseract($file);
+
+        if (isset($result['error'])) {
+            return response()->json(['message' => $result['error']], 500);
+        }
+
+        return response()->json([
+            'text' => $result['text'] ?? ''
+        ]);
     }
 }

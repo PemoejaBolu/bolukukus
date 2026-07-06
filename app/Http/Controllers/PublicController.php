@@ -15,11 +15,17 @@ class PublicController extends Controller
     {
         $latestBlogs = Blog::where('is_published', true)
             ->with('author')
-            ->orderBy('published_at', 'desc')
+            ->orderByRaw('COALESCE(published_at, created_at) desc')
             ->limit(3)
             ->get();
 
-        $latestSongs = Song::where('is_published', true)
+        $latestSongs = Song::select('songs.*')
+            ->selectSub(function($q) {
+                $q->from('songs as s')
+                  ->whereNull('s.deleted_at')
+                  ->whereColumn('s.id', '<=', 'songs.id')
+                  ->selectRaw('count(*)');
+            }, 'chrono_number')
             ->orderBy('created_at', 'desc')
             ->limit(5)
             ->get();
@@ -97,7 +103,13 @@ class PublicController extends Controller
 
     public function songIndex(Request $request)
     {
-        $query = Song::where('is_published', true);
+        $query = Song::select('songs.*')
+            ->selectSub(function($q) {
+                $q->from('songs as s')
+                  ->whereNull('s.deleted_at')
+                  ->whereColumn('s.id', '<=', 'songs.id')
+                  ->selectRaw('count(*)');
+            }, 'chrono_number');
 
         if ($request->filled('search')) {
             $search = $request->input('search');
@@ -116,10 +128,9 @@ class PublicController extends Controller
             $query->where('category', $request->input('category'));
         }
 
-        $songs = $query->orderBy('number', 'asc')->orderBy('title', 'asc')->paginate(15)->withQueryString();
+        $songs = $query->orderBy('id', 'asc')->paginate(15)->withQueryString();
 
-        $categories = Song::where('is_published', true)
-            ->whereNotNull('category')
+        $categories = Song::whereNotNull('category')
             ->distinct()
             ->pluck('category');
 
@@ -132,8 +143,14 @@ class PublicController extends Controller
 
     public function songShow($id)
     {
-        $song = Song::where('id', $id)
-            ->where('is_published', true)
+        $song = Song::select('songs.*')
+            ->selectSub(function($q) {
+                $q->from('songs as s')
+                  ->whereNull('s.deleted_at')
+                  ->whereColumn('s.id', '<=', 'songs.id')
+                  ->selectRaw('count(*)');
+            }, 'chrono_number')
+            ->where('id', $id)
             ->firstOrFail();
 
         return Inertia::render('Song/Show', [
